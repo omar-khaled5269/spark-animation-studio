@@ -208,6 +208,8 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 #artboard[data-bg="dark"]{background-color:#0e0e14;background-image:none}
 #artboard[data-bg="light"]{background-color:#ffffff;background-image:none}
 #viewport{width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
+/* artwork text must not inherit the app's font */
+#viewport{font:16px serif;-webkit-font-smoothing:auto}
 #viewport svg{width:100%;height:100%;display:block;overflow:hidden}
 .tool-bar{position:absolute;top:14px;left:14px;z-index:15;display:flex;flex-direction:column;gap:4px;background:var(--bg-2);border:1px solid var(--border);border-radius:11px;padding:5px;box-shadow:var(--shadow)}
 .tool{width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--text-mid);transition:.13s}
@@ -596,7 +598,7 @@ select,input[type=number]{
       <div class="dropzone hide" id="dropzone">
         <svg class="dz-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5M12 3v12"/></svg>
         <div class="dz-title">Drop an SVG to begin</div>
-        <div class="dz-sub">Kinetic parses paths, groups, strokes and fills automatically — then you animate each layer with a live preview.</div>
+        <div class="dz-sub">Spark parses paths, groups, strokes and fills automatically — then you animate each layer with a live preview.</div>
         <button class="dz-btn" id="dzBtn">Choose file</button>
       </div>
     </div>
@@ -882,29 +884,30 @@ function applyColors(){store.layers.forEach(l=>{const c=l.cfg,e=el(l.id);if(!e)r
 function toHex(c){const x=toHex._c||(toHex._c=document.createElement('canvas').getContext('2d'));x.fillStyle='#000';try{x.fillStyle=c;}catch(e){return '#000000';}const v=x.fillStyle;return v[0]==='#'?v:'#000000';}
 const E=o=>({duration:o.duration,ease:o.ease,repeat:o.repeat,yoyo:o.yoyo});
 
+const fillOp=e=>{const v=parseFloat(e.getAttribute('fill-opacity'));return isNaN(v)?1:v;};
 const PRESETS={
   stroke:{label:'Stroke',items:{
     drawOn:{n:'Draw On',build(tl,el,o){const {len,hasFill}=prepStroke(el);const rev=hasFill&&o.repeat===0;
-      gsap.set(el,{strokeDasharray:len,strokeDashoffset:len,fillOpacity:rev?0:1});
+      gsap.set(el,{strokeDasharray:len,strokeDashoffset:len,fillOpacity:rev?0:fillOp(el)});
       tl.to(el,{strokeDashoffset:0,duration:o.duration,ease:o.ease,repeat:o.repeat,yoyo:o.yoyo},o.delay);
-      if(rev)tl.to(el,{fillOpacity:1,duration:o.duration*0.45,ease:'power1.out'},o.delay+o.duration*0.6);
+      if(rev)tl.to(el,{fillOpacity:fillOp(el),duration:o.duration*0.45,ease:'power1.out'},o.delay+o.duration*0.6);
     },code:o=>`gsap.set(el,{strokeDasharray:L,strokeDashoffset:L});\ngsap.to(el,{strokeDashoffset:0,duration:${o.duration},ease:"${o.ease}"});`},
     drawOff:{n:'Draw Off',build(tl,el,o){const {len}=prepStroke(el);gsap.set(el,{strokeDasharray:len,strokeDashoffset:0});tl.to(el,{strokeDashoffset:len,duration:o.duration,ease:o.ease,repeat:o.repeat,yoyo:o.yoyo},o.delay);},code:o=>`gsap.fromTo(el,{strokeDashoffset:0},{strokeDashoffset:L,duration:${o.duration},ease:"${o.ease}"});`},
     handWriting:{n:'Hand Writing',build(tl,el,o){const {len,hasFill}=prepStroke(el);const rev=hasFill&&o.repeat===0;
-      gsap.set(el,{strokeDasharray:len,strokeDashoffset:len,fillOpacity:rev?0:1});
+      gsap.set(el,{strokeDasharray:len,strokeDashoffset:len,fillOpacity:rev?0:fillOp(el)});
       tl.to(el,{strokeDashoffset:0,duration:o.duration,ease:'none',repeat:o.repeat,yoyo:o.yoyo},o.delay);
-      if(rev)tl.to(el,{fillOpacity:1,duration:o.duration*0.4},o.delay+o.duration*0.72);
+      if(rev)tl.to(el,{fillOpacity:fillOp(el),duration:o.duration*0.4},o.delay+o.duration*0.72);
     },code:o=>`gsap.set(el,{strokeDasharray:L,strokeDashoffset:L});\ngsap.to(el,{strokeDashoffset:0,duration:${o.duration},ease:"none"});`},
     signature:{n:'Signature',build(tl,el,o){const {len,hasFill}=prepStroke(el);const rev=hasFill&&o.repeat===0;
-      gsap.set(el,{strokeDasharray:len,strokeDashoffset:len,fillOpacity:rev?0:1});
+      gsap.set(el,{strokeDasharray:len,strokeDashoffset:len,fillOpacity:rev?0:fillOp(el)});
       tl.to(el,{strokeDashoffset:0,duration:o.duration*1.2,ease:'power1.inOut',repeat:o.repeat,yoyo:o.yoyo},o.delay);
-      if(rev)tl.to(el,{fillOpacity:1,duration:o.duration*0.5},o.delay+o.duration*0.9);
+      if(rev)tl.to(el,{fillOpacity:fillOp(el),duration:o.duration*0.5},o.delay+o.duration*0.9);
     },code:o=>`gsap.set(el,{strokeDasharray:L,strokeDashoffset:L});\ngsap.to(el,{strokeDashoffset:0,duration:${(o.duration*1.2).toFixed(2)},ease:"power1.inOut"});`},
     dashedDraw:{n:'Dashed Draw',build(tl,el,o){const {len}=prepStroke(el);gsap.set(el,{strokeDasharray:'10 8',strokeDashoffset:len});tl.to(el,{strokeDashoffset:0,duration:o.duration,ease:o.ease,repeat:o.repeat,yoyo:o.yoyo},o.delay);},code:o=>`gsap.set(el,{strokeDasharray:"10 8"});\ngsap.fromTo(el,{strokeDashoffset:L},{strokeDashoffset:0,duration:${o.duration}});`},
     strokeReveal:{n:'Stroke Reveal',build(tl,el,o){const {len,hasFill}=prepStroke(el);const rev=hasFill&&o.repeat===0;
-      gsap.set(el,{strokeDasharray:len,strokeDashoffset:len,opacity:0,fillOpacity:rev?0:1});
+      gsap.set(el,{strokeDasharray:len,strokeDashoffset:len,opacity:0,fillOpacity:rev?0:fillOp(el)});
       tl.to(el,{opacity:1,duration:.2},o.delay).to(el,{strokeDashoffset:0,duration:o.duration,ease:o.ease,repeat:o.repeat,yoyo:o.yoyo},o.delay);
-      if(rev)tl.to(el,{fillOpacity:1,duration:o.duration*0.4},o.delay+o.duration*0.7);
+      if(rev)tl.to(el,{fillOpacity:fillOp(el),duration:o.duration*0.4},o.delay+o.duration*0.7);
     },code:o=>`gsap.timeline().to(el,{opacity:1,duration:.2}).fromTo(el,{strokeDashoffset:L},{strokeDashoffset:0,duration:${o.duration}},0);`},
     strokeLoop:{n:'Stroke Loop',build(tl,el,o){const {len}=prepStroke(el);gsap.set(el,{strokeDasharray:len*0.4+' '+len});tl.to(el,{strokeDashoffset:-len,duration:o.duration,ease:'none',repeat:-1},o.delay);},code:o=>`gsap.set(el,{strokeDasharray:L*0.4+" "+L});\ngsap.to(el,{strokeDashoffset:-L,duration:${o.duration},ease:"none",repeat:-1});`},
   }},
@@ -965,13 +968,68 @@ function getPreset(cat,key){return PRESETS[cat]&&PRESETS[cat].items[key];}
    ============================================================ */
 const ANIMATABLE=new Set(['path','rect','circle','ellipse','line','polyline','polygon','g','text','use','image']);
 let uid=0;
+// Never animated on their own: definitions and metadata.
+const SKIP=new Set(['defs','style','title','desc','metadata','clippath','mask','symbol','marker','pattern','lineargradient','radialgradient','filter','script']);
+const PAINT_PROPS=['fill','fill-opacity','fill-rule','stroke','stroke-width','stroke-opacity','stroke-linecap','stroke-linejoin','stroke-miterlimit','stroke-dasharray','stroke-dashoffset',
+  'opacity','color','display','visibility','stop-color','stop-opacity','flood-color','flood-opacity','clip-path','clip-rule','mask','filter','paint-order',
+  'marker-start','marker-mid','marker-end','font-family','font-size','font-weight','font-style','letter-spacing','word-spacing','text-anchor','dominant-baseline','text-decoration'];
+// Design tools write colors as style="" or CSS classes. GSAP clears inline styles and CSS beats
+// attributes, so turn every style into a plain attribute that looks the same.
+function flattenStyles(src){
+  const svg=document.importNode(src,true);
+  svg.querySelectorAll('script').forEach(n=>n.remove());
+  const all=[svg,...svg.querySelectorAll('*')];
+  all.forEach(e=>[...e.attributes].forEach(a=>{if(/^on/i.test(a.name))e.removeAttribute(a.name);}));
+  const sheets=[...svg.querySelectorAll('style')];
+  if(sheets.length||all.some(e=>e.hasAttribute('style'))){
+    const host=document.createElement('div');host.style.cssText='position:fixed;left:-99999px;top:0;width:1000px;height:1000px;color:#000;font:16px spark-default-font';
+    document.body.appendChild(host);host.attachShadow({mode:'open'}).appendChild(svg);   // shadow root: no CSS leaks in or out
+    try{
+      const read=e=>{const c=getComputedStyle(e),o={};PAINT_PROPS.forEach(k=>{o[k]=c.getPropertyValue(k);});
+        o.blend=c.mixBlendMode;o.transform=c.transform;o.origin=c.transformOrigin;return o;};
+      const before=all.map(read);
+      let fonts='';
+      sheets.forEach(st=>{try{[...st.sheet.cssRules].forEach(r=>{if(r.type===CSSRule.FONT_FACE_RULE||r.type===CSSRule.IMPORT_RULE)fonts+=r.cssText+'\n';});}catch(e){}st.remove();});
+      all.forEach(e=>{e.removeAttribute('style');});
+      all.forEach(e=>e.removeAttribute('class'));
+      all.forEach((e,i)=>{if(!e.isConnected)return;const was=before[i],now=read(e);
+        PAINT_PROPS.forEach(k=>{if(was[k]===now[k])return;let v=was[k];
+          if(k==='mask'){const m=/url\([^)]*\)/.exec(v);v=m?m[0]:'none';}
+          e.setAttribute(k,v);});
+        if(was.blend!==now.blend)e.setAttribute('data-spark-style','mix-blend-mode:'+was.blend);
+        if(was.transform!==now.transform){
+          if(was.transform==='none')e.removeAttribute('transform');
+          else{const m=new DOMMatrix(was.transform),[ox,oy]=was.origin.split(' ').map(parseFloat);
+            const t=new DOMMatrix().translate(ox||0,oy||0).multiply(m).translate(-(ox||0),-(oy||0));
+            e.setAttribute('transform',`matrix(${[t.a,t.b,t.c,t.d,t.e,t.f].join(' ')})`);}
+        }});
+      if(fonts){const st=document.createElementNS(SVGNS,'style');st.textContent=fonts;svg.insertBefore(st,svg.firstChild);}
+    }finally{svg.remove();host.remove();}
+  }else all.forEach(e=>e.removeAttribute('class'));
+  return svg;
+}
+// GSAP owns the transform and opacity of whatever it animates, so an element's own values move to an
+// extra group: inside it for groups, around it for single shapes.
+function isolateTransforms(root){
+  [...root.querySelectorAll('[transform],[opacity]')].forEach(e=>{
+    if(!ANIMATABLE.has(e.tagName.toLowerCase()))return;
+    for(let p=e.parentNode;p&&p!==root;p=p.parentNode)if(p.tagName&&SKIP.has(p.tagName.toLowerCase()))return;
+    const w=document.createElementNS(SVGNS,'g');w.setAttribute('data-spark-wrap','1');
+    ['transform','opacity'].forEach(k=>{if(e.hasAttribute(k)){w.setAttribute(k,e.getAttribute(k));e.removeAttribute(k);}});
+    if(e.tagName.toLowerCase()==='g'){
+      ['clip-path','mask','filter'].forEach(k=>{if(e.hasAttribute(k)){w.setAttribute(k,e.getAttribute(k));e.removeAttribute(k);}});
+      while(e.firstChild)w.appendChild(e.firstChild);
+      e.appendChild(w);
+    }else{e.parentNode.insertBefore(w,e);w.appendChild(e);}
+  });
+}
 function parseSVG(text,name){
   const doc=new DOMParser().parseFromString(text,'image/svg+xml');
-  const err=doc.querySelector('parsererror'); const svg=doc.querySelector('svg');
-  if(err||!svg) throw new Error('Invalid SVG file');
+  const err=doc.querySelector('parsererror'); const source=doc.querySelector('svg');
+  if(err||!source) throw new Error('Invalid SVG file');
+  const svg=flattenStyles(source);
   // viewBox is normalized after insertion (fitViewBox) using real content bounds
   svg.removeAttribute('width'); svg.removeAttribute('height');
-  const SKIP=new Set(['defs','style','title','desc','metadata']);
   // Wrap every renderable child in ONE root group → animate the whole image as a unit.
   const root=doc.createElementNS('http://www.w3.org/2000/svg','g');
   root.setAttribute('data-kinetic-root','1');
@@ -981,13 +1039,14 @@ function parseSVG(text,name){
     root.appendChild(n);
   });
   svg.appendChild(root);
+  isolateTransforms(root);
   store.layers.clear(); uid=0;
   const tree=[]; const counts={}; const sceneName=(name||'All Layers').replace(/\.svg$/i,'');
   function walk(node,parentArr,parentId){
     [...node.children].forEach(ch=>{
       const tag=ch.tagName.toLowerCase();
       if(SKIP.has(tag)) return;
-      if(!ANIMATABLE.has(tag)) {walk(ch,parentArr,parentId);return;}
+      if(!ANIMATABLE.has(tag)||ch.hasAttribute('data-spark-wrap')) {walk(ch,parentArr,parentId);return;}
       const id='L'+(++uid); ch.setAttribute('data-anim-id',id);
       const isRoot=ch.hasAttribute('data-kinetic-root');
       const label=isRoot?sceneName:labelFor(ch,tag,counts);
@@ -1488,7 +1547,8 @@ function buildScene(tl,onAnim){let any=false;
   return any;}
 // Artwork with styles and colors applied but no animation state.
 function resetPose(){
-  store.layers.forEach((lay)=>{const e=el(lay.id);if(e)gsap.set(e,{clearProps:'all'});});
+  store.layers.forEach((lay)=>{const e=el(lay.id);if(!e)return;gsap.set(e,{clearProps:'all'});
+    const keep=e.getAttribute('data-spark-style');if(keep)e.style.cssText+=';'+keep;});
   applyBaseTransforms();
   applyAllStyles(); applyColors(); applyVisibility();
 }
@@ -1877,6 +1937,9 @@ $('#selAnchor')&&$('#selAnchor').addEventListener('pointerdown',ev=>{
 
 /* ---- moving an element ---- */
 function moveElement(e,dx,dy){
+  const top=$('#viewport svg').getScreenCTM(),par=e.parentNode.getScreenCTM&&e.parentNode.getScreenCTM();
+  if(top&&par){const m=top.inverse().multiply(par),det=m.a*m.d-m.b*m.c;
+    if(Math.abs(det)>1e-9)[dx,dy]=[(m.d*dx-m.c*dy)/det,(m.a*dy-m.b*dx)/det];}
   const tag=e.tagName.toLowerCase();
   const num=(a,d=0)=>parseFloat(e.getAttribute(a))||d;
   if(tag==='rect'){e.setAttribute('x',num('x')+dx);e.setAttribute('y',num('y')+dy);}

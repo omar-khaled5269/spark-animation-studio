@@ -1466,6 +1466,32 @@ function sceneDuration(){
   store.layers.forEach(l=>{consider(l,l.cfg);(l.cfg.extra||[]).forEach(a=>consider(l,a));});
   return Math.min(Math.max(d,2),120);
 }
+function buildAnim(tl,lay,a){
+  if(!a.preset)return false; const p=getPreset(a.presetCat,a.preset); const e=el(lay.id);
+  if(!p||!e)return false;
+  if(lay.cfg.originX!=null||lay.cfg.originY!=null){const ox=(lay.cfg.originX==null?0.5:lay.cfg.originX)*100,oy=(lay.cfg.originY==null?0.5:lay.cfg.originY)*100;try{gsap.set(e,{transformOrigin:ox+'% '+oy+'%'});}catch(_){}}
+  if(lay.tag==='g' && a.stagger>0){
+    const leaves=descendantLeaves(lay.id).filter(id=>!store.layers.get(id).cfg.hidden);
+    leaves.forEach((cid,i)=>{const ce=el(cid);if(!ce)return;
+      try{p.build(tl,ce,{...a,delay:(a.delay||0)+i*a.stagger});}catch(err){console.warn(err);}});
+  }else{
+    try{p.build(tl,e,a);}catch(err){console.warn('preset failed',a.preset,err);}
+  }
+  return true;
+}
+// Adds every visible layer's animations to tl. Used by the preview and by the code exports.
+function buildScene(tl,onAnim){let any=false;
+  store.layers.forEach(lay=>{
+    if(lay.cfg.hidden)return;
+    [lay.cfg,...(lay.cfg.extra||[])].forEach(a=>{if(a.preset&&onAnim)onAnim(lay,a);if(buildAnim(tl,lay,a))any=true;});
+  });
+  return any;}
+// Artwork with styles and colors applied but no animation state.
+function resetPose(){
+  store.layers.forEach((lay)=>{const e=el(lay.id);if(e)gsap.set(e,{clearProps:'all'});});
+  applyBaseTransforms();
+  applyAllStyles(); applyColors(); applyVisibility();
+}
 function rebuild(){
   if(store.master)store.master.kill();
   const tl=gsap.timeline({paused:true,
@@ -1476,28 +1502,8 @@ function rebuild(){
     if(!store.loop){tl.pause();setPlaying(false);}
     else if(!store.endless||store.hasFinite)tl.restart();   // only-infinite scenes just keep running
   }
-  // reset transforms on all layers, then re-apply persistent stroke styles
-  store.layers.forEach((lay)=>{const e=el(lay.id);if(e)gsap.set(e,{clearProps:'all'});});
-  applyBaseTransforms();
-  applyAllStyles(); applyColors(); applyVisibility();
-  let any=false;
-  function buildAnim(lay,a){
-    if(!a.preset)return; const p=getPreset(a.presetCat,a.preset); const e=el(lay.id);
-    if(!p||!e)return; any=true;
-    if(lay.cfg.originX!=null||lay.cfg.originY!=null){const ox=(lay.cfg.originX==null?0.5:lay.cfg.originX)*100,oy=(lay.cfg.originY==null?0.5:lay.cfg.originY)*100;try{gsap.set(e,{transformOrigin:ox+'% '+oy+'%'});}catch(_){}}
-    if(lay.tag==='g' && a.stagger>0){
-      const leaves=descendantLeaves(lay.id).filter(id=>!store.layers.get(id).cfg.hidden);
-      leaves.forEach((cid,i)=>{const ce=el(cid);if(!ce)return;
-        try{p.build(tl,ce,{...a,delay:(a.delay||0)+i*a.stagger});}catch(err){console.warn(err);}});
-    }else{
-      try{p.build(tl,e,a);}catch(err){console.warn('preset failed',a.preset,err);}
-    }
-  }
-  store.layers.forEach(lay=>{
-    if(lay.cfg.hidden)return;
-    buildAnim(lay,lay.cfg);
-    (lay.cfg.extra||[]).forEach(a=>buildAnim(lay,a));
-  });
+  resetPose();
+  const any=buildScene(tl);
   if(!any)tl.to({},{duration:1});            // keep a 1s empty track
   tl.to({},{duration:sceneDuration()},0);    // the scene lasts at least as long as the ruler
   const tweens=tl.getChildren(true,true,false),ends=t=>t.startTime()+t.totalDuration();
@@ -1623,20 +1629,55 @@ function download(content,name,type='text/plain'){const b=new Blob([content],{ty
 function animatedLayers(){return [...store.layers.values()].filter(l=>l.cfg.preset);}
 function eachAnim(cb){store.layers.forEach(lay=>{if(lay.cfg.preset)cb(lay,lay.cfg,0);(lay.cfg.extra||[]).forEach((a,i)=>{if(a.preset)cb(lay,a,i+1);});});}
 function svgMarkup(){const c=cleanSvgOuter();return c?c.outerHTML:'';}
-function sizedSvgMarkup(){const s=$('#viewport svg');if(!s)return '';const c=s.cloneNode(true);
-  c.querySelectorAll('.spark-ui').forEach(n=>n.remove());
-
-  c.setAttribute('width',store.exportW);c.setAttribute('height',store.exportH);return c.outerHTML;}
+// Records the exact GSAP calls the preview makes, so exported files move the same way.
+// Leaves the artwork in its clean pose: callers must rebuild() afterwards.
+function recordScene(){
+  const lines=[],used=new Set(),ref=e=>{const id=e.getAttribute('data-anim-id');used.add(id);return `$(${JSON.stringify(id)})`;};
+  const lit=v=>JSON.stringify(v,(k,x)=>x instanceof Element?'@path'+$$('#viewport svg path').indexOf(x):x)
+    .replace(/"@path(\d+)"/g,'document.querySelectorAll("path")[$1]');
+  const at=pos=>pos==null?'':', '+(+(+pos).toFixed(4));
+  const rec={
+    to(e,v,pos){lines.push(`tl.to(${ref(e)}, ${lit(v)}${at(pos)});`);return rec;},
+    from(e,v,pos){lines.push(`tl.from(${ref(e)}, ${lit(v)}${at(pos)});`);return rec;},
+    fromTo(e,a,b,pos){lines.push(`tl.fromTo(${ref(e)}, ${lit(a)}, ${lit(b)}${at(pos)});`);return rec;},
+  };
+  resetPose();
+  const realSet=gsap.set;
+  try{gsap.set=(e,v)=>{lines.push(`gsap.set(${ref(e)}, ${lit(v)});`);};
+    buildScene(rec,(lay,a)=>lines.push('',`/* ${(lay.label+' — '+(getPreset(a.presetCat,a.preset)?.n||a.preset)).replace(/\*\/|\s+/g,' ')} */`));
+  }finally{gsap.set=realSet;}
+  // a standalone SVG does not report the CSS transform origin to GSAP, so state it
+  return `gsap.set([${[...used].map(id=>`$(${JSON.stringify(id)})`).join(', ')}], {"transformOrigin":"50% 50%"});\n`+lines.join('\n');
+}
+function gsapBody(){
+  const end=+store.endTime.toFixed(4),endless=store.endless,restart=store.loop&&store.hasFinite;
+  let opts='';
+  if(!endless)opts=store.loop?'{ repeat: -1 }':'';
+  else if(restart)opts=`{ onUpdate() { if (tl.time() >= ${end}) tl.restart(); } }`;
+  else if(!store.loop)opts=`{ onUpdate() { if (tl.time() >= ${end}) tl.pause(); } }`;
+  return (`const $ = id => document.querySelector('[data-anim-id="' + id + '"]');\n`
+    +`const tl = gsap.timeline(${opts});\n${recordScene()}\n\n`
+    +`/* scene length */\ntl.to({}, { duration: ${end} }, 0);\n/* settle every start value, then play from the top */\ntl.pause().time(${end}, true);\ntl.restart();\n`).replace(/</g,'\\x3c');
+}
+// Runs fn on a clean copy of the artwork at the export size, then restores the preview.
+function withExportSvg(fn){
+  try{const code=gsapBody();const live=$('#viewport svg');const c=live.cloneNode(true);
+    c.querySelectorAll('.spark-ui').forEach(n=>n.remove());
+    c.querySelectorAll('[data-svg-origin]').forEach(n=>n.removeAttribute('data-svg-origin'));
+    c.setAttribute('width',store.exportW);c.setAttribute('height',store.exportH);
+    c.style.color=getComputedStyle(live).color;
+    const st=document.createElementNS(SVGNS,'style');st.textContent='[data-anim-id]{transform-box:fill-box;transform-origin:50% 50%}';c.insertBefore(st,c.firstChild);
+    return fn(c,code);
+  }finally{rebuild();}
+}
+const exportBgCss=()=>{const b=resolveExportBg();return b==='transparent'?'':b;};
 
 function exportGSAP(){
-  let code=`/* Generated by Spark — SVG Animation Studio */\n`+
-  `gsap.registerPlugin(MotionPathPlugin);\nconst tl = gsap.timeline({repeat:${store.loop?-1:0}});\n\n`;
-  eachAnim((lay,a)=>{const p=getPreset(a.presetCat,a.preset);if(!p)return;
-    code+=`/* ${lay.label} — ${p.n} */\n`;
-    code+=`{\n  const el = document.querySelector('[data-anim-id="${lay.id}"]');\n`;
-    code+=`  const L = el.getTotalLength ? el.getTotalLength() : 300;\n  `;
-    code+=(p.code(a)).replace(/\n/g,'\n  ')+`\n}\n\n`;
-  });
+  const code=withExportSvg((svg,body)=>`/* Generated by Spark — SVG Animation Studio
+   Needs GSAP 3 and MotionPathPlugin, and the SVG from Spark's "HTML page" export
+   (its shapes carry the data-anim-id attributes used below). */
+if (window.MotionPathPlugin) gsap.registerPlugin(MotionPathPlugin);
+${body}`);
   showCode(code);download(code,expName('.js'),'text/javascript');
 }
 function exportProject(){
@@ -1672,45 +1713,50 @@ function exportCSS(){
       names.push(`${name} ${a.duration}s ${cssEase(a.ease)} ${a.delay}s ${a.repeat<0?'infinite':a.repeat+1} ${a.yoyo?'alternate':'normal'} both`);});
     cls+=`[data-anim-id="${lay.id}"]{animation:${names.join(',')};${extraProps}}\n`;
   });
+  const svgOut=withExportSvg(c=>c.outerHTML);
   const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(store.fileName)}</title>
 <!-- Approximate, no-JS CSS version. For a 1:1 faithful animation use “Animated SVG” or “HTML page” (both run GSAP). -->
 <style>
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0e0e14}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:${exportBgCss()||'#fff'}}
 svg{max-width:72vmin;max-height:72vmin;height:auto}
 [data-anim-id]{transform-box:fill-box;transform-origin:50% 50%}
 ${kf}${cls}</style></head>
 <body>
-${sizedSvgMarkup()}
+${svgOut}
 </body></html>`;
   showCode(html.slice(0,1800));download(html,expName('.css.html'),'text/html');
 }
+const GSAP_CDN='https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/';
 function exportAnimatedSVG(){
-  let markup=sizedSvgMarkup();
-  if(!/xmlns:xlink/.test(markup))markup=markup.replace(/<svg /,'<svg xmlns:xlink="http://www.w3.org/1999/xlink" ');
-  const styleTag=`<style>[data-anim-id]{transform-box:fill-box;transform-origin:50% 50%}</style>`;
-  const ext=`<script type="text/javascript" xlink:href="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"><\/script>`
-    +`<script type="text/javascript" xlink:href="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/MotionPathPlugin.min.js"><\/script>`;
-  const loader=`<script type="text/javascript"><![CDATA[
-(function(){function go(){try{${gsapBody()}}catch(e){console.error(e);}}
-function wait(){if(window.gsap){if(window.MotionPathPlugin){gsap.registerPlugin(MotionPathPlugin);}go();}else{setTimeout(wait,40);}}
-wait();})();
-]]><\/script>`;
-  let svg=markup.replace('>',`>${styleTag}`).replace('</svg>',`${ext}${loader}</svg>`);
+  const svg=withExportSvg((copy,code)=>{
+    const bg=exportBgCss();if(bg)copy.style.background=bg;
+    // an inert document keeps these scripts from running inside Spark
+    const c=document.implementation.createDocument(SVGNS,'svg',null).importNode(copy,true);
+    const add=(src,text)=>{const s=c.ownerDocument.createElementNS(SVGNS,'script');
+      if(src)s.setAttributeNS('http://www.w3.org/1999/xlink','xlink:href',src);else s.textContent=text;c.appendChild(s);};
+    add(GSAP_CDN+'gsap.min.js');add(GSAP_CDN+'MotionPathPlugin.min.js');
+    add(null,`(function wait(){
+if (!window.gsap || !window.MotionPathPlugin) { setTimeout(wait, 40); return; }
+/* MotionPathPlugin expects document.body, which a standalone SVG does not have */
+if (!document.body) Object.defineProperty(document, 'body', { value: document.documentElement });
+gsap.registerPlugin(MotionPathPlugin);
+${code}})();`);
+    return new XMLSerializer().serializeToString(c);});
   showCode(svg.slice(0,1400));download(svg,expName('.animated.svg'),'image/svg+xml');
 }
 function exportHTML(){
-  const page=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${store.fileName}</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"><\/script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/MotionPathPlugin.min.js"><\/script>
-<style>body{margin:0;height:100vh;display:grid;place-items:center;background:#0e0e14}svg{max-width:60vw;max-height:60vh}[data-anim-id]{transform-box:fill-box;transform-origin:50% 50%}</style></head>
-<body>${sizedSvgMarkup()}
-<script>if(window.MotionPathPlugin)gsap.registerPlugin(MotionPathPlugin);${gsapBody()}<\/script></body></html>`;
+  const page=withExportSvg((c,code)=>`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(store.fileName)}</title>
+<script src="${GSAP_CDN}gsap.min.js"><\/script>
+<script src="${GSAP_CDN}MotionPathPlugin.min.js"><\/script>
+<style>body{margin:0;height:100vh;display:grid;place-items:center;background:${exportBgCss()||'#fff'}}svg{max-width:90vw;max-height:90vh}</style></head>
+<body>${c.outerHTML}
+<script>
+(function(){
+if (window.MotionPathPlugin) gsap.registerPlugin(MotionPathPlugin);
+${code}})();
+<\/script></body></html>`);
   showCode(page.slice(0,1600));download(page,expName('.html'),'text/html');
 }
-function gsapBody(){let code=`const tl=gsap.timeline({repeat:${store.loop?-1:0}});\n`;
-  eachAnim((lay,a)=>{const p=getPreset(a.presetCat,a.preset);if(!p)return;
-    code+=`{const el=document.querySelector('[data-anim-id="${lay.id}"]');const L=el&&el.getTotalLength?el.getTotalLength():300;${p.code(a)}}\n`;});
-  return code;}
 function exportLottie(){
   const layers=animatedLayers().map((lay,i)=>({ddd:0,ind:i+1,ty:4,nm:lay.label,ks:{o:{a:0,k:100},p:{a:0,k:[0,0,0]},a:{a:0,k:[0,0,0]},s:{a:0,k:[100,100,100]}},shapes:[],ip:0,op:Math.round(lay.cfg.duration*30)}));
   const lottie={v:'5.7.0',fr:30,ip:0,op:Math.round(sceneDuration()*30),w:512,h:512,nm:store.fileName,ddd:0,assets:[],layers,
